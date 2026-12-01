@@ -17,8 +17,34 @@ from backend.app.rag.vector_store import (
 )
 
 
+SUPPORTED_DEPARTMENTS = ("HR", "Finance", "Marketing")
+
+DEPARTMENT_LOOKUP = {
+    department.casefold(): department
+    for department in SUPPORTED_DEPARTMENTS
+}
+
+
+def _normalize_department(department: str) -> str:
+    """Validate and normalize a document's department."""
+
+    if not isinstance(department, str):
+        raise TypeError("department must be a string.")
+
+    normalized = department.strip().casefold()
+
+    if normalized not in DEPARTMENT_LOOKUP:
+        allowed = ", ".join(SUPPORTED_DEPARTMENTS)
+        raise ValueError(
+            f"Invalid department. Choose one of: {allowed}."
+        )
+
+    return DEPARTMENT_LOOKUP[normalized]
+
+
 def _generate_chunk_ids(source_path: str, count: int) -> list[str]:
     """Generate stable IDs for chunks belonging to one PDF."""
+
     return [
         sha256(f"{source_path}:{index}".encode("utf-8")).hexdigest()
         for index in range(count)
@@ -28,6 +54,7 @@ def _generate_chunk_ids(source_path: str, count: int) -> list[str]:
 def ingest_pdf(
     file_path: str | Path,
     *,
+    department: str,
     embedding_function: Embeddings | None = None,
     persist_directory: str | Path = DEFAULT_PERSIST_DIRECTORY,
     collection_name: str = DEFAULT_COLLECTION_NAME,
@@ -37,21 +64,15 @@ def ingest_pdf(
     """
     Load, chunk, embed and store a PDF.
 
+    Every generated chunk receives a server-assigned department
+    metadata field for subsequent authorization filtering.
+
     Re-ingesting a PDF at the same path updates existing chunk IDs
     and removes obsolete chunks from previous versions.
-
-    Args:
-        file_path: Path to the source PDF.
-        embedding_function: Optional embedding model. If omitted,
-            the configured Hugging Face model is loaded.
-        persist_directory: ChromaDB persistence directory.
-        collection_name: ChromaDB collection name.
-        chunk_size: Maximum character count per chunk.
-        chunk_overlap: Character overlap between consecutive chunks.
-
-    Returns:
-        Ingestion statistics and the generated document IDs.
     """
+
+    normalized_department = _normalize_department(department)
+
     source_path = Path(file_path).expanduser().resolve()
     source_path_string = str(source_path)
 
@@ -75,14 +96,18 @@ def ingest_pdf(
             f"No document chunks were generated for: {source_path.name}"
         )
 
-    # Stage 3: Initialize the embedding model.
+    # Stage 3: Assign trusted department metadata to every chunk.
+    for chunk in chunks:
+        chunk.metadata["department"] = normalized_department
+
+    # Stage 4: Initialize the embedding model.
     active_embeddings = (
         embedding_function
         if embedding_function is not None
         else get_embeddings()
     )
 
-    # Stage 4: Create or reopen the persistent vector store.
+    # Stage 5: Create or reopen the persistent vector store.
     vector_store = create_vector_store(
         embedding_function=active_embeddings,
         persist_directory=persist_directory,
@@ -95,7 +120,7 @@ def ingest_pdf(
     )
     previous_ids = set(existing_records.get("ids", []))
 
-    # Stage 5: Store the new chunks using stable IDs.
+    # Stage 6: Store the new chunks using stable IDs.
     chunk_ids = _generate_chunk_ids(source_path_string, len(chunks))
 
     stored_ids = add_documents_to_store(
@@ -120,6 +145,7 @@ def ingest_pdf(
     return {
         "source": source_path.name,
         "source_path": source_path_string,
+        "department": normalized_department,
         "pages_processed": len(processed_pages),
         "chunks_created": len(chunks),
         "document_ids": stored_ids,

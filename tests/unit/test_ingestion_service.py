@@ -21,13 +21,19 @@ class KeywordEmbeddings(Embeddings):
     def embed_query(self, text: str) -> list[float]:
         text = text.lower()
 
+        if "records" in text:
+            return [1.0, 0.0, 0.0]
+
+        if "leave" in text:
+            return [0.0, 1.0, 0.0]
+
+        if any(word in text for word in ("finance", "budget")):
+            return [0.0, 0.0, 1.0]
+
         if any(word in text for word in ("employee", "hr", "staff")):
             return [1.0, 0.0, 0.0]
 
-        if any(word in text for word in ("finance", "budget")):
-            return [0.0, 1.0, 0.0]
-
-        return [0.0, 0.0, 1.0]
+        return [0.0, 0.0, 0.0]
 
 
 @pytest.fixture
@@ -67,7 +73,7 @@ def test_ingest_pdf_processes_and_stores_documents(
             sample_pdf,
         ),
         make_document(
-            "Finance manages company budgets and expenses.",
+            "HR manages employee benefits and leave policies.",
             2,
             sample_pdf,
         ),
@@ -81,6 +87,7 @@ def test_ingest_pdf_processes_and_stores_documents(
 
     result = ingestion_service.ingest_pdf(
         sample_pdf,
+        department="HR",
         embedding_function=fake_embeddings,
         persist_directory=tmp_path / "chroma",
         collection_name="ingestion_test",
@@ -107,7 +114,7 @@ def test_ingested_documents_are_searchable(
             sample_pdf,
         ),
         make_document(
-            "The finance department manages company budgets.",
+            "The HR department manages employee leave policies.",
             2,
             sample_pdf,
         ),
@@ -123,6 +130,7 @@ def test_ingested_documents_are_searchable(
 
     ingestion_service.ingest_pdf(
         sample_pdf,
+        department="HR",
         embedding_function=fake_embeddings,
         persist_directory=persist_path,
         collection_name="search_test",
@@ -161,6 +169,7 @@ def test_empty_pdf_content_is_rejected(
     with pytest.raises(ValueError, match="No extractable text"):
         ingestion_service.ingest_pdf(
             sample_pdf,
+            department="HR",
             embedding_function=fake_embeddings,
             persist_directory=tmp_path / "chroma",
         )
@@ -190,6 +199,7 @@ def test_reingesting_same_pdf_does_not_create_duplicates(
 
     first_result = ingestion_service.ingest_pdf(
         sample_pdf,
+        department="HR",
         embedding_function=fake_embeddings,
         persist_directory=persist_path,
         collection_name="idempotency_test",
@@ -197,6 +207,7 @@ def test_reingesting_same_pdf_does_not_create_duplicates(
 
     second_result = ingestion_service.ingest_pdf(
         sample_pdf,
+        department="HR",
         embedding_function=fake_embeddings,
         persist_directory=persist_path,
         collection_name="idempotency_test",
@@ -242,6 +253,7 @@ def test_reingesting_updated_pdf_removes_obsolete_chunks(
 
     first_result = ingestion_service.ingest_pdf(
         sample_pdf,
+        department="HR",
         embedding_function=fake_embeddings,
         persist_directory=persist_path,
         collection_name="update_test",
@@ -261,6 +273,7 @@ def test_reingesting_updated_pdf_removes_obsolete_chunks(
 
     second_result = ingestion_service.ingest_pdf(
         sample_pdf,
+        department="HR",
         embedding_function=fake_embeddings,
         persist_directory=persist_path,
         collection_name="update_test",
@@ -283,3 +296,89 @@ def test_reingesting_updated_pdf_removes_obsolete_chunks(
 
     assert len(records["ids"]) == 1
     assert records["documents"][0] == "Updated HR policy."
+
+
+@pytest.mark.parametrize(
+    "department, expected_department",
+    [
+        ("HR", "HR"),
+        ("finance", "Finance"),
+        ("  marketing  ", "Marketing"),
+    ],
+)
+def test_ingest_pdf_assigns_department_to_every_chunk(
+    sample_pdf,
+    tmp_path,
+    monkeypatch,
+    fake_embeddings,
+    department,
+    expected_department,
+):
+    documents = [
+        make_document(
+            f"The {expected_department} department manages company "
+            "information, policies and internal operations. " * 10,
+            1,
+            sample_pdf,
+        )
+    ]
+
+    monkeypatch.setattr(
+        ingestion_service,
+        "load_pdf",
+        lambda _: documents,
+    )
+
+    persist_path = tmp_path / "department_chroma"
+    collection_name = f"department_{expected_department.lower()}"
+
+    result = ingestion_service.ingest_pdf(
+        sample_pdf,
+        department=department,
+        embedding_function=fake_embeddings,
+        persist_directory=persist_path,
+        collection_name=collection_name,
+        chunk_size=50,
+        chunk_overlap=10,
+    )
+
+    store = create_vector_store(
+        embedding_function=fake_embeddings,
+        persist_directory=persist_path,
+        collection_name=collection_name,
+    )
+
+    records = store.get(
+        where={"source_path": str(sample_pdf.resolve())}
+    )
+
+    assert result["department"] == expected_department
+    assert result["chunks_created"] > 1
+    assert len(records["ids"]) == result["chunks_created"]
+
+    assert all(
+        metadata["department"] == expected_department
+        for metadata in records["metadatas"]
+    )
+
+
+@pytest.mark.parametrize(
+    "department",
+    ["Executive", "IT", ""],
+)
+def test_ingest_pdf_rejects_unsupported_department(
+    sample_pdf,
+    department,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        ingestion_service,
+        "load_pdf",
+        lambda _: pytest.fail("PDF loading should not occur."),
+    )
+
+    with pytest.raises(ValueError, match="Invalid department"):
+        ingestion_service.ingest_pdf(
+            sample_pdf,
+            department=department,
+        )
