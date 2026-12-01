@@ -25,3 +25,5 @@ httpx
 # Document loading and text chunking
 pypdf
 langchain-text-splitters
+pwdlib[argon2]
+PyJWT
