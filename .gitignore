@@ -37,3 +37,10 @@ htmlcov/
 # Build
 dist/
 build/
+
+# Local company documents and generated processing artifacts
+data/raw/*
+!data/raw/.gitkeep
+
+data/processed/*
+!data/processed/.gitkeep
