@@ -44,3 +44,8 @@ data/raw/*
 
 data/processed/*
 !data/processed/.gitkeep
+
+# Local application database
+/app.db
+/app.db-shm
+/app.db-wal
