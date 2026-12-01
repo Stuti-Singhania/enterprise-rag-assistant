@@ -25,14 +25,17 @@ class KeywordEmbeddings(Embeddings):
     def embed_query(self, text: str) -> list[float]:
         text = text.lower()
 
-        if any(word in text for word in ("employee", "hr", "staff")):
+        # Distinguish employee records from leave policies.
+        if "records" in text:
             return [1.0, 0.0, 0.0]
 
-        if any(word in text for word in ("finance", "budget")):
+        if "leave" in text:
             return [0.0, 1.0, 0.0]
 
-        return [0.0, 0.0, 1.0]
+        if any(word in text for word in ("finance", "budget")):
+            return [0.0, 0.0, 1.0]
 
+        return [0.0, 0.0, 0.0]
 
 @pytest.fixture
 def retrieval_environment(tmp_path):
