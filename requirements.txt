@@ -20,3 +20,7 @@ langchain-huggingface[full]
 # Testing
 pytest
 httpx
+
+# Document loading and text chunking
+pypdf
+langchain-text-splitters
