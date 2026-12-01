@@ -1,0 +1,22 @@
+﻿# API framework
+fastapi
+uvicorn[standard]
+
+# Configuration
+pydantic-settings
+python-dotenv
+
+# RAG framework
+langchain
+langchain-groq
+langchain-chroma
+
+# Vector database
+chromadb
+
+# Hugging Face embeddings
+langchain-huggingface[full]
+
+# Testing
+pytest
+httpx
