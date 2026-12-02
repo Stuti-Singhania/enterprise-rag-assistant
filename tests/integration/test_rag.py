@@ -1,0 +1,476 @@
+"""Integration tests for department-secured RAG retrieval."""
+
+import pytest
+
+from fastapi.testclient import TestClient
+from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
+from langchain_core.messages import AIMessage
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.app.api import rag as rag_api
+from backend.app.core.database import Base, get_db
+from backend.app.main import app
+from backend.app.models.user import UserRole
+from backend.app.rag.vector_store import (
+    add_documents_to_store,
+    create_vector_store,
+)
+from backend.app.security.password import hash_password
+from backend.app.services import user_service
+from backend.app.services.rag_service import (
+    answer_question as real_answer_question,
+)
+
+
+TEST_PASSWORD = "StrongPassword123!"
+
+
+class FixedEmbeddings(Embeddings):
+    """Deterministic embeddings for department isolation tests."""
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [[1.0, 0.0, 0.0] for _ in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [1.0, 0.0, 0.0]
+
+
+class RecordingLLM:
+    """Mock LLM that records the context it receives."""
+
+    def __init__(self):
+        self.called = False
+        self.messages = None
+
+    def invoke(self, messages):
+        self.called = True
+        self.messages = messages
+
+        return AIMessage(
+            content="Answer generated from authorized documents."
+        )
+
+    def received_context(self) -> str:
+        if not self.messages:
+            return ""
+
+        return "\n".join(
+            str(message.content)
+            for message in self.messages
+        )
+
+
+@pytest.fixture
+def rag_environment(tmp_path, monkeypatch):
+    """Create isolated SQLite, ChromaDB and RAG test components."""
+
+    # Create an isolated SQLite database.
+    database_path = tmp_path / "secure_rag_users.db"
+
+    test_engine = create_engine(
+        f"sqlite:///{database_path}",
+        connect_args={"check_same_thread": False},
+    )
+
+    Base.metadata.create_all(bind=test_engine)
+
+    TestSessionLocal = sessionmaker(
+        bind=test_engine,
+        autoflush=False,
+        autocommit=False,
+        expire_on_commit=False,
+    )
+
+    def override_get_db():
+        db = TestSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    previous_overrides = app.dependency_overrides.copy()
+    app.dependency_overrides[get_db] = override_get_db
+
+    client = TestClient(app)
+
+    # Create a real temporary ChromaDB collection.
+    embeddings = FixedEmbeddings()
+    persist_path = tmp_path / "secure_rag_chroma"
+    collection_name = "secure_rag_test"
+
+    store = create_vector_store(
+        embedding_function=embeddings,
+        persist_directory=persist_path,
+        collection_name=collection_name,
+    )
+
+    documents = [
+        Document(
+            page_content=(
+                "HR_DOCUMENT_SECRET: "
+                "Employee records and HR policies."
+            ),
+            metadata={
+                "source": "hr_handbook.pdf",
+                "file_name": "hr_handbook.pdf",
+                "page": 1,
+                "department": "HR",
+            },
+        ),
+        Document(
+            page_content=(
+                "FINANCE_DOCUMENT_SECRET: "
+                "Company budgets and financial reports."
+            ),
+            metadata={
+                "source": "finance_report.pdf",
+                "file_name": "finance_report.pdf",
+                "page": 2,
+                "department": "Finance",
+            },
+        ),
+        Document(
+            page_content=(
+                "MARKETING_DOCUMENT_SECRET: "
+                "Marketing campaigns and customer analytics."
+            ),
+            metadata={
+                "source": "marketing_report.pdf",
+                "file_name": "marketing_report.pdf",
+                "page": 3,
+                "department": "Marketing",
+            },
+        ),
+        Document(
+            page_content="LEGACY_UNCLASSIFIED_DOCUMENT_SECRET",
+            metadata={
+                "source": "legacy_document.pdf",
+                "file_name": "legacy_document.pdf",
+                "page": 4,
+            },
+        ),
+    ]
+
+    add_documents_to_store(store, documents)
+
+    fake_llm = RecordingLLM()
+    observed_filters = []
+
+    # Exercise the actual RAG service while injecting isolated
+    # ChromaDB, deterministic embeddings and a mock LLM.
+    def isolated_answer_question(
+        question,
+        *,
+        metadata_filter=None,
+    ):
+        observed_filters.append(metadata_filter)
+
+        return real_answer_question(
+            question=question,
+            embedding_function=embeddings,
+            llm=fake_llm,
+            persist_directory=persist_path,
+            collection_name=collection_name,
+            top_k=10,
+            metadata_filter=metadata_filter,
+        )
+
+    monkeypatch.setattr(
+        rag_api,
+        "answer_question",
+        isolated_answer_question,
+    )
+
+    try:
+        yield {
+            "client": client,
+            "session_factory": TestSessionLocal,
+            "llm": fake_llm,
+            "observed_filters": observed_filters,
+            "store": store,
+        }
+    finally:
+        client.close()
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(previous_overrides)
+        test_engine.dispose()
+
+
+def create_test_user(
+    session_factory,
+    role: UserRole,
+    email: str,
+) -> int:
+    """Create a test account with an Argon2 password hash."""
+
+    with session_factory() as db:
+        user = user_service.create_user(
+            db,
+            email=email,
+            hashed_password=hash_password(TEST_PASSWORD),
+            role=role,
+        )
+
+        return user.id
+
+
+def get_auth_headers(client, email: str) -> dict[str, str]:
+    """Log in and return bearer authentication headers."""
+
+    response = client.post(
+        "/auth/login",
+        data={
+            "username": email,
+            "password": TEST_PASSWORD,
+        },
+    )
+
+    assert response.status_code == 200
+
+    token = response.json()["access_token"]
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }
+
+
+@pytest.mark.parametrize(
+    "role, email, allowed_markers, forbidden_markers, expected_count",
+    [
+        (
+            UserRole.HR,
+            "hr@example.com",
+            ["HR_DOCUMENT_SECRET"],
+            [
+                "FINANCE_DOCUMENT_SECRET",
+                "MARKETING_DOCUMENT_SECRET",
+                "LEGACY_UNCLASSIFIED_DOCUMENT_SECRET",
+            ],
+            1,
+        ),
+        (
+            UserRole.FINANCE,
+            "finance@example.com",
+            ["FINANCE_DOCUMENT_SECRET"],
+            [
+                "HR_DOCUMENT_SECRET",
+                "MARKETING_DOCUMENT_SECRET",
+                "LEGACY_UNCLASSIFIED_DOCUMENT_SECRET",
+            ],
+            1,
+        ),
+        (
+            UserRole.MARKETING,
+            "marketing@example.com",
+            ["MARKETING_DOCUMENT_SECRET"],
+            [
+                "HR_DOCUMENT_SECRET",
+                "FINANCE_DOCUMENT_SECRET",
+                "LEGACY_UNCLASSIFIED_DOCUMENT_SECRET",
+            ],
+            1,
+        ),
+        (
+            UserRole.EXECUTIVE,
+            "executive@example.com",
+            [
+                "HR_DOCUMENT_SECRET",
+                "FINANCE_DOCUMENT_SECRET",
+                "MARKETING_DOCUMENT_SECRET",
+            ],
+            ["LEGACY_UNCLASSIFIED_DOCUMENT_SECRET"],
+            3,
+        ),
+    ],
+)
+def test_rag_retrieves_only_authorized_department_documents(
+    rag_environment,
+    role,
+    email,
+    allowed_markers,
+    forbidden_markers,
+    expected_count,
+):
+    """Verify real ChromaDB retrieval respects the authenticated role."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+    fake_llm = rag_environment["llm"]
+
+    create_test_user(session_factory, role, email)
+    headers = get_auth_headers(client, email)
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "Tell me about company information."},
+    )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["retrieved_chunks"] == expected_count
+    assert fake_llm.called is True
+
+    # Inspect the actual context received by the LLM.
+    context = fake_llm.received_context()
+
+    for marker in allowed_markers:
+        assert marker in context
+
+    for marker in forbidden_markers:
+        assert marker not in context
+
+    returned_sources = {
+        source["source"]
+        for source in result["sources"]
+    }
+
+    expected_sources = {
+        "hr_handbook.pdf"
+        if marker == "HR_DOCUMENT_SECRET"
+        else "finance_report.pdf"
+        if marker == "FINANCE_DOCUMENT_SECRET"
+        else "marketing_report.pdf"
+        for marker in allowed_markers
+    }
+
+    assert returned_sources == expected_sources
+
+    # Verify the backend constructed the expected filter.
+    assert len(rag_environment["observed_filters"]) == 1
+
+
+def test_rag_rejects_missing_authentication(rag_environment):
+    """RAG requests must require a valid bearer token."""
+
+    response = rag_environment["client"].post(
+        "/rag/query",
+        json={"question": "Tell me about company information."},
+    )
+
+    assert response.status_code == 401
+    assert rag_environment["llm"].called is False
+
+
+def test_rag_rejects_client_supplied_department_filter(
+    rag_environment,
+):
+    """Clients must not be allowed to override RBAC filters."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+
+    create_test_user(
+        session_factory,
+        UserRole.HR,
+        "hr-filter@example.com",
+    )
+
+    headers = get_auth_headers(
+        client,
+        "hr-filter@example.com",
+    )
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={
+            "question": "Tell me about company information.",
+            "metadata_filter": {
+                "department": "Finance",
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert rag_environment["observed_filters"] == []
+    assert rag_environment["llm"].called is False
+
+
+def test_rag_uses_updated_role_from_database_after_login(
+    rag_environment,
+):
+    """An existing JWT must use the user's current database role."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+    fake_llm = rag_environment["llm"]
+
+    user_id = create_test_user(
+        session_factory,
+        UserRole.HR,
+        "role-update@example.com",
+    )
+
+    headers = get_auth_headers(
+        client,
+        "role-update@example.com",
+    )
+
+    # Change the user's role after the JWT has been issued.
+    with session_factory() as db:
+        user_service.update_user_role(
+            db,
+            user_id=user_id,
+            role=UserRole.FINANCE,
+        )
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "Tell me about company information."},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["retrieved_chunks"] == 1
+
+    context = fake_llm.received_context()
+
+    assert "FINANCE_DOCUMENT_SECRET" in context
+    assert "HR_DOCUMENT_SECRET" not in context
+    assert "MARKETING_DOCUMENT_SECRET" not in context
+
+    assert rag_environment["observed_filters"][-1] == {
+        "department": "Finance"
+    }
+
+
+def test_rag_rejects_user_deactivated_after_login(
+    rag_environment,
+):
+    """A deactivated user must immediately lose RAG access."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+
+    user_id = create_test_user(
+        session_factory,
+        UserRole.HR,
+        "deactivate@example.com",
+    )
+
+    headers = get_auth_headers(
+        client,
+        "deactivate@example.com",
+    )
+
+    with session_factory() as db:
+        user_service.set_user_active_status(
+            db,
+            user_id=user_id,
+            is_active=False,
+        )
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "Tell me about company information."},
+    )
+
+    assert response.status_code == 401
+    assert rag_environment["llm"].called is False
+    assert rag_environment["observed_filters"] == []

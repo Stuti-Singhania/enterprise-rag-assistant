@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from backend.app.api.auth import router as auth_router
+from backend.app.api.rag import router as rag_router
 from backend.app.core.database import initialize_database
 
 
@@ -25,6 +26,7 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+app.include_router(rag_router)
 
 
 @app.get("/", tags=["General"])
