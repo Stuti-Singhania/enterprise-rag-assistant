@@ -27,3 +27,6 @@ pypdf
 langchain-text-splitters
 pwdlib[argon2]
 PyJWT
+
+# OAuth2 form authentication
+python-multipart
