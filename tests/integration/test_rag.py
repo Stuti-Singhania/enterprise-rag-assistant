@@ -796,3 +796,51 @@ def test_rag_masks_pii_in_generated_answer(rag_environment):
     )
     assert "alice@example.com" not in response.text
 
+
+
+def test_rag_returns_safe_output_validation_error(
+    rag_environment,
+    monkeypatch,
+):
+    """Internal output-validation details must not reach API clients."""
+
+    from backend.app.security.output_validation import OutputValidationError
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+
+    create_test_user(
+        session_factory,
+        UserRole.HR,
+        "output-validation-error@example.com",
+    )
+
+    headers = get_auth_headers(
+        client,
+        "output-validation-error@example.com",
+    )
+
+    def failing_answer_question(**kwargs):
+        raise OutputValidationError(
+            "Sensitive internal output validation details."
+        )
+
+    monkeypatch.setattr(
+        rag_api,
+        "answer_question",
+        failing_answer_question,
+    )
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "Tell me about company information."},
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "RAG response validation failed."
+    )
+    assert "Sensitive internal output validation details" not in (
+        response.text
+    )
