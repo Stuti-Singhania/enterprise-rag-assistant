@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from backend.app.services.llm_service import LLMConfigurationError
 from backend.app.api import rag as rag_api
 from backend.app.core.database import Base, get_db
 from backend.app.main import app
@@ -474,3 +475,121 @@ def test_rag_rejects_user_deactivated_after_login(
     assert response.status_code == 401
     assert rag_environment["llm"].called is False
     assert rag_environment["observed_filters"] == []
+
+
+@pytest.mark.parametrize(
+    "error_type, error_message, expected_status, expected_detail",
+    [
+        (
+            LLMConfigurationError,
+            "GROQ_API_KEY is missing",
+            503,
+            "RAG service is not configured.",
+        ),
+        (
+            RuntimeError,
+            "Sensitive upstream failure details",
+            502,
+            "RAG answer generation failed.",
+        ),
+    ],
+)
+def test_rag_returns_safe_error_response(
+    rag_environment,
+    monkeypatch,
+    error_type,
+    error_message,
+    expected_status,
+    expected_detail,
+):
+    """Internal LLM errors must produce sanitized API responses."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+
+    create_test_user(
+        session_factory,
+        UserRole.HR,
+        "error-test@example.com",
+    )
+
+    headers = get_auth_headers(client, "error-test@example.com")
+
+    def failing_answer_question(*args, **kwargs):
+        raise error_type(error_message)
+
+    monkeypatch.setattr(
+        rag_api,
+        "answer_question",
+        failing_answer_question,
+    )
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "Tell me about company information."},
+    )
+
+    assert response.status_code == expected_status
+    assert response.json()["detail"] == expected_detail
+    assert error_message not in response.text
+
+
+def test_rag_rejects_client_supplied_department(
+    rag_environment,
+):
+    """A client cannot assign its own document department."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+
+    create_test_user(
+        session_factory,
+        UserRole.HR,
+        "department-test@example.com",
+    )
+
+    headers = get_auth_headers(
+        client,
+        "department-test@example.com",
+    )
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={
+            "question": "Company information",
+            "department": "Finance",
+        },
+    )
+
+    assert response.status_code == 422
+    assert rag_environment["observed_filters"] == []
+    assert rag_environment["llm"].called is False
+
+
+def test_rag_rejects_blank_question(rag_environment):
+    """Blank questions must be rejected by request validation."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+
+    create_test_user(
+        session_factory,
+        UserRole.HR,
+        "blank-question@example.com",
+    )
+
+    headers = get_auth_headers(
+        client,
+        "blank-question@example.com",
+    )
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "   "},
+    )
+
+    assert response.status_code == 422
+    assert rag_environment["llm"].called is False

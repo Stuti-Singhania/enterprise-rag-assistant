@@ -382,3 +382,51 @@ def test_ingest_pdf_rejects_unsupported_department(
             sample_pdf,
             department=department,
         )
+
+
+def test_ingestion_overwrites_existing_department_metadata(
+    sample_pdf,
+    tmp_path,
+    monkeypatch,
+    fake_embeddings,
+):
+    """Department classification is assigned by the ingestion service."""
+
+    document = make_document(
+        "HR manages employee records.",
+        1,
+        sample_pdf,
+    )
+
+    # Simulate pre-existing or untrusted document metadata.
+    document.metadata["department"] = "Finance"
+
+    monkeypatch.setattr(
+        ingestion_service,
+        "load_pdf",
+        lambda _: [document],
+    )
+
+    persist_path = tmp_path / "trusted_department_chroma"
+
+    result = ingestion_service.ingest_pdf(
+        sample_pdf,
+        department="HR",
+        embedding_function=fake_embeddings,
+        persist_directory=persist_path,
+        collection_name="trusted_department_test",
+    )
+
+    store = create_vector_store(
+        embedding_function=fake_embeddings,
+        persist_directory=persist_path,
+        collection_name="trusted_department_test",
+    )
+
+    records = store.get(
+        where={"source_path": str(sample_pdf.resolve())}
+    )
+
+    assert result["department"] == "HR"
+    assert len(records["metadatas"]) == 1
+    assert records["metadatas"][0]["department"] == "HR"

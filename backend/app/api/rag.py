@@ -12,6 +12,7 @@ from backend.app.schemas.rag import (
 from backend.app.security.authentication import get_current_user
 from backend.app.security.authorization import build_department_filter
 from backend.app.services.rag_service import answer_question
+from backend.app.services.llm_service import LLMConfigurationError
 
 
 router = APIRouter(
@@ -42,6 +43,11 @@ def query_rag(
             question=request.question,
             metadata_filter=trusted_filter,
         )
+    except LLMConfigurationError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="RAG service is not configured.",
+        ) from None
     except RuntimeError:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
