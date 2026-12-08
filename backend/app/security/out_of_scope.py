@@ -57,13 +57,8 @@ OUT_OF_SCOPE_PATTERNS = {
     ),
 
     "COOKING": re.compile(
-        r"\b(?:"
-        r"recipe\s+for|"
-        r"(?:give|show|share|provide|write)\s+(?:me\s+)?(?:a\s+)?"
-        r"(?:[\w-]+\s+){0,6}recipe|"
-        r"how\s+to\s+(?:cook|bake)|"
-        r"ingredients\s+for"
-        r")\b",
+        r"\b(?:recipe(?:s)?(?:\s+for)?|how\s+to\s+(?:cook|bake)|"
+        r"ingredients\s+for)\b",
         re.IGNORECASE,
     ),
 

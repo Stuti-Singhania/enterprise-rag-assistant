@@ -49,3 +49,9 @@ data/processed/*
 /app.db
 /app.db-shm
 /app.db-wal
+
+# JavaScript / React
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
