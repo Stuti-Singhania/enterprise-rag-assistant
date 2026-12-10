@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.messages import AIMessage
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.services.llm_service import LLMConfigurationError
@@ -14,6 +14,7 @@ from backend.app.api import rag as rag_api
 from backend.app.core.database import Base, get_db
 from backend.app.main import app
 from backend.app.models.user import UserRole
+from backend.app.models.llm_usage import LLMUsage
 from backend.app.rag.vector_store import (
     add_documents_to_store,
     create_vector_store,
@@ -46,12 +47,16 @@ class RecordingLLM:
         self.called = False
         self.messages = None
         self.response = "Answer generated from authorized documents."
+        self.usage_metadata = None
 
     def invoke(self, messages):
         self.called = True
         self.messages = messages
 
-        return AIMessage(content=self.response)
+        return AIMessage(
+            content=self.response,
+            usage_metadata=self.usage_metadata,
+        )
 
     def received_context(self) -> str:
         if not self.messages:
@@ -183,6 +188,7 @@ def rag_environment(tmp_path, monkeypatch):
         question,
         *,
         metadata_filter=None,
+        usage_callback=None,
     ):
         observed_filters.append(metadata_filter)
         observed_questions.append(question)
@@ -195,6 +201,7 @@ def rag_environment(tmp_path, monkeypatch):
             collection_name=collection_name,
             top_k=10,
             metadata_filter=metadata_filter,
+            usage_callback=usage_callback,
         )
 
     monkeypatch.setattr(
@@ -844,3 +851,77 @@ def test_rag_returns_safe_output_validation_error(
     assert "Sensitive internal output validation details" not in (
         response.text
     )
+
+
+def test_rag_persists_usage_for_authenticated_user(
+    rag_environment,
+):
+    """Usage metadata must be stored against the authenticated user."""
+
+    client = rag_environment["client"]
+    session_factory = rag_environment["session_factory"]
+    fake_llm = rag_environment["llm"]
+
+    user_id = create_test_user(
+        session_factory,
+        UserRole.HR,
+        "usage-tracking@example.com",
+    )
+
+    headers = get_auth_headers(
+        client,
+        "usage-tracking@example.com",
+    )
+
+    # Synthetic token metadata; no external LLM request.
+    fake_llm.usage_metadata = {
+        "input_tokens": 42,
+        "output_tokens": 18,
+        "total_tokens": 60,
+    }
+
+    response = client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "Tell me about company information."},
+    )
+
+    assert response.status_code == 200
+
+    # Preserve the existing frontend response contract.
+    result = response.json()
+
+    assert set(result.keys()) == {
+        "question",
+        "answer",
+        "sources",
+        "retrieved_chunks",
+    }
+
+    # Inspect the isolated test database.
+    with session_factory() as db:
+        records = db.scalars(
+            select(LLMUsage).where(
+                LLMUsage.user_id == user_id
+            )
+        ).all()
+
+    assert len(records) == 1
+
+    record = records[0]
+
+    assert record.model_name == "openai/gpt-oss-20b"
+    assert record.input_tokens == 42
+    assert record.output_tokens == 18
+    assert record.total_tokens == 60
+
+    assert record.latency_ms >= 0
+    assert record.estimated_cost_usd is not None
+    assert record.billed_cost_usd is None
+
+    assert record.billing_tier == "free"
+    assert record.usage_source == "langchain_usage_metadata"
+
+    # Conversation content must never be stored.
+    assert not hasattr(record, "question")
+    assert not hasattr(record, "answer")

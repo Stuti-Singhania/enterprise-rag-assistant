@@ -30,3 +30,6 @@ PyJWT
 
 # OAuth2 form authentication
 python-multipart
+
+# Monitoring and observability
+langsmith

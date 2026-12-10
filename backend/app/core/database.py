@@ -61,6 +61,7 @@ def get_db() -> Generator[Session, None, None]:
 def initialize_database() -> None:
     """Create database tables registered with the ORM."""
 
-    from backend.app.models.user import User  # noqa: F401
+    from backend.app.models.user import User
+    from backend.app.models.llm_usage import LLMUsage  # noqa: F401
 
     Base.metadata.create_all(bind=engine)

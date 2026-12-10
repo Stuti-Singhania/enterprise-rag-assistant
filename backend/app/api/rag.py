@@ -3,6 +3,10 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+
+from backend.app.core.database import get_db
+from backend.app.monitoring.usage import persist_llm_usage
 
 from backend.app.models.user import User
 from backend.app.schemas.rag import (
@@ -33,6 +37,7 @@ router = APIRouter(
 def query_rag(
     request: RAGQueryRequest,
     current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> RAGQueryResponse:
     """
     Answer a question using only documents authorized for the user.
@@ -43,10 +48,20 @@ def query_rag(
 
     trusted_filter = build_department_filter(current_user.role)
 
+    def record_usage(model_name, usage, latency_ms):
+        persist_llm_usage(
+            db,
+            user_id=current_user.id,
+            model_name=model_name,
+            usage=usage,
+            latency_ms=latency_ms,
+        )
+
     try:
         result = answer_question(
             question=request.question,
             metadata_filter=trusted_filter,
+            usage_callback=record_usage,
         )
     except PromptInjectionDetected:
         raise HTTPException(

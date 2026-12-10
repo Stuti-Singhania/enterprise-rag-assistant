@@ -20,6 +20,7 @@ from backend.app.security.output_validation import OutputValidationError
 
 from backend.app.services.llm_service import (
     FALLBACK_ANSWER,
+    UsageCallback,
     generate_answer,
 )
 from backend.app.services.retrieval_service import (
@@ -72,6 +73,7 @@ def answer_question(
     collection_name: str = DEFAULT_COLLECTION_NAME,
     top_k: int = DEFAULT_SEARCH_K,
     metadata_filter: dict[str, Any] | None = None,
+    usage_callback: UsageCallback | None = None,
 ) -> dict[str, Any]:
     """
     Answer an enterprise question using guarded RAG.
@@ -159,6 +161,7 @@ def answer_question(
         question=safe_question,
         context=context,
         llm=llm,
+        usage_callback=usage_callback,
     )
 
     # Stage 9: Validate and sanitize the generated answer.

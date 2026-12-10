@@ -276,3 +276,57 @@ def test_list_response_content_is_supported():
     )
 
     assert answer == "The HR team manages records."
+
+
+def test_generate_answer_reports_usage_metrics():
+    from types import SimpleNamespace
+
+    response = SimpleNamespace(
+        content="The HR team manages records.",
+        usage_metadata={
+            "input_tokens": 100,
+            "output_tokens": 30,
+            "total_tokens": 130,
+        },
+    )
+
+    fake_llm = FakeLLM(response=response)
+    observed = []
+
+    answer = llm_service.generate_answer(
+        question="Who manages records?",
+        context="The HR team manages employee records.",
+        llm=fake_llm,
+        usage_callback=lambda model, usage, latency: observed.append(
+            (model, usage, latency)
+        ),
+    )
+
+    assert answer == "The HR team manages records."
+    assert len(observed) == 1
+
+    model, usage, latency = observed[0]
+
+    assert isinstance(model, str)
+    assert usage.input_tokens == 100
+    assert usage.output_tokens == 30
+    assert usage.total_tokens == 130
+    assert latency >= 0
+
+
+def test_usage_callback_failure_does_not_break_generation():
+    def failing_callback(*args):
+        raise RuntimeError("Monitoring unavailable")
+
+    fake_llm = FakeLLM(
+        response=FakeMessage("The HR team manages records.")
+    )
+
+    answer = llm_service.generate_answer(
+        question="Who manages records?",
+        context="The HR team manages employee records.",
+        llm=fake_llm,
+        usage_callback=failing_callback,
+    )
+
+    assert answer == "The HR team manages records."

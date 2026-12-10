@@ -1,13 +1,24 @@
 """Groq LLM initialization and grounded answer generation."""
 
+import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from dotenv import load_dotenv
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
+
+from backend.app.monitoring.usage import (
+    TokenUsage,
+    extract_token_usage,
+)
+
+logger = logging.getLogger(__name__)
+UsageCallback = Callable[[str, TokenUsage, float], None]
 
 
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
@@ -161,6 +172,7 @@ def generate_answer(
     context: str,
     *,
     llm: BaseChatModel | None = None,
+    usage_callback: UsageCallback | None = None,
 ) -> str:
     """
     Generate an answer grounded in retrieved document context.
@@ -194,6 +206,8 @@ def generate_answer(
 
     active_llm = llm if llm is not None else get_llm()
 
+    started_at = perf_counter()
+
     try:
         response = active_llm.invoke(messages)
     except Exception as exc:
@@ -201,6 +215,29 @@ def generate_answer(
             "Groq answer generation failed. Check the API key, "
             "model availability, network connection and rate limits."
         ) from exc
+
+    latency_ms = (perf_counter() - started_at) * 1000
+
+    if usage_callback is not None:
+        try:
+            model_name = (
+                getattr(active_llm, "model_name", None)
+                or getattr(active_llm, "model", None)
+                or os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL)
+            )
+            if not isinstance(model_name, str):
+                model_name = DEFAULT_GROQ_MODEL
+
+            usage_callback(
+                model_name[:128],
+                extract_token_usage(response),
+                latency_ms,
+            )
+        except Exception as exc:
+            logger.warning(
+                "LLM usage callback failed (%s).",
+                type(exc).__name__,
+            )
 
     answer = _extract_response_text(response)
 
