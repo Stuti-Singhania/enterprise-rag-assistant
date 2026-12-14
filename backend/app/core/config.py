@@ -27,6 +27,21 @@ class Settings(BaseSettings):
         ge=0,
     )
 
+    # RAGAS evaluation
+    ragas_generation_enabled: bool = False
+    ragas_llm_metrics_enabled: bool = False
+    ragas_evaluator_provider: Literal["groq"] = "groq"
+    ragas_evaluator_model: str = Field(
+        default="openai/gpt-oss-20b",
+        min_length=1,
+    )
+    ragas_embedding_model: str = Field(
+        default="sentence-transformers/all-MiniLM-L6-v2",
+        min_length=1,
+    )
+    ragas_embedding_device: Literal["cpu", "cuda"] = "cpu"
+    ragas_embedding_normalize: bool = True
+
     secret_key: SecretStr = SecretStr("")
     jwt_algorithm: Literal["HS256"] = "HS256"
     jwt_issuer: str = "enterprise-rag-assistant"

@@ -1,5 +1,6 @@
 """End-to-end Retrieval-Augmented Generation service with guardrails."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,9 @@ from backend.app.services.retrieval_service import (
     format_retrieved_context,
     retrieve_documents,
 )
+
+
+ContextCallback = Callable[[list[str]], None]
 
 
 class PromptInjectionDetected(ValueError):
@@ -74,6 +78,7 @@ def answer_question(
     top_k: int = DEFAULT_SEARCH_K,
     metadata_filter: dict[str, Any] | None = None,
     usage_callback: UsageCallback | None = None,
+    context_callback: ContextCallback | None = None,
 ) -> dict[str, Any]:
     """
     Answer an enterprise question using guarded RAG.
@@ -124,6 +129,8 @@ def answer_question(
 
     # Stage 5: Handle empty retrieval.
     if not retrieved_documents:
+        if context_callback is not None:
+            context_callback([])
         return {
             "question": safe_question,
             "answer": FALLBACK_ANSWER,
@@ -138,6 +145,8 @@ def answer_question(
 
     # If all retrieved chunks are rejected, do not call the LLM.
     if not safe_documents:
+        if context_callback is not None:
+            context_callback([])
         return {
             "question": safe_question,
             "answer": FALLBACK_ANSWER,
@@ -149,12 +158,20 @@ def answer_question(
     context = format_retrieved_context(safe_documents)
 
     if not context.strip():
+        if context_callback is not None:
+            context_callback([])
         return {
             "question": safe_question,
             "answer": FALLBACK_ANSWER,
             "sources": [],
             "retrieved_chunks": 0,
         }
+
+    # Capture only sanitized chunk text for offline evaluation.
+    if context_callback is not None:
+        context_callback([
+            document.page_content for document in safe_documents
+        ])
 
     # Stage 8: Generate a grounded answer.
     answer = generate_answer(

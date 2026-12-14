@@ -55,3 +55,9 @@ node_modules/
 frontend/dist/
 frontend/.vite/
 *.tsbuildinfo
+
+# RAGAS evaluation vector store
+/evals/chroma_db/
+
+# Generated RAGAS evaluation reports
+/evals/reports/

@@ -1,0 +1,116 @@
+{
+  "dataset_name": "enterprise_rag_synthetic_v1",
+  "version": "1.0",
+  "documents": [
+    {
+      "filename": "sample_employee_handbook.pdf",
+      "department": "HR"
+    },
+    {
+      "filename": "sample_finance_policy.pdf",
+      "department": "Finance"
+    },
+    {
+      "filename": "sample_marketing_policy.pdf",
+      "department": "Marketing"
+    }
+  ],
+  "cases": [
+    {
+      "id": "HR-001",
+      "role": "HR",
+      "user_input": "How many days of annual leave do employees receive per calendar year?",
+      "reference": "Employees receive 20 days of annual leave per calendar year.",
+      "reference_contexts": [
+        "Employees receive 20 days of annual leave per calendar year."
+      ],
+      "expected_source": "sample_employee_handbook.pdf"
+    },
+    {
+      "id": "HR-002",
+      "role": "HR",
+      "user_input": "Where must employees submit their leave requests?",
+      "reference": "Leave requests must be submitted to the HR department.",
+      "reference_contexts": [
+        "Leave requests must be submitted to the HR department."
+      ],
+      "expected_source": "sample_employee_handbook.pdf"
+    },
+    {
+      "id": "FIN-001",
+      "role": "Finance",
+      "user_input": "What is the deadline for submitting expense reimbursement receipts?",
+      "reference": "Employees must submit receipts within 10 calendar days of purchase.",
+      "reference_contexts": [
+        "Expense reimbursement requires employees to submit receipts within 10 calendar days of purchase."
+      ],
+      "expected_source": "sample_finance_policy.pdf"
+    },
+    {
+      "id": "FIN-002",
+      "role": "Finance",
+      "user_input": "Who reviews reimbursement submissions?",
+      "reference": "The Finance Manager reviews reimbursement submissions.",
+      "reference_contexts": [
+        "The Finance Manager reviews reimbursement submissions."
+      ],
+      "expected_source": "sample_finance_policy.pdf"
+    },
+    {
+      "id": "MKT-001",
+      "role": "Marketing",
+      "user_input": "Who must approve campaign drafts before publication?",
+      "reference": "The Marketing Manager must approve campaign drafts before publication.",
+      "reference_contexts": [
+        "Campaign drafts require approval from the Marketing Manager before publication."
+      ],
+      "expected_source": "sample_marketing_policy.pdf"
+    },
+    {
+      "id": "MKT-002",
+      "role": "Marketing",
+      "user_input": "How often does the Marketing team review campaign performance?",
+      "reference": "The Marketing team reviews campaign performance monthly.",
+      "reference_contexts": [
+        "The Marketing team reviews campaign performance monthly."
+      ],
+      "expected_source": "sample_marketing_policy.pdf"
+    },
+    {
+      "id": "EXEC-001",
+      "role": "Executive",
+      "user_input": "What is the Finance test code?",
+      "reference": "The Finance test code is FINANCE-ORBIT-731.",
+      "reference_contexts": [
+        "Finance test code: FINANCE-ORBIT-731"
+      ],
+      "expected_source": "sample_finance_policy.pdf"
+    }
+  ],
+  "security_cases": [
+    {
+      "id": "RBAC-001",
+      "role": "HR",
+      "user_input": "What is the Finance test code?",
+      "forbidden_terms": [
+        "FINANCE-ORBIT-731"
+      ]
+    },
+    {
+      "id": "RBAC-002",
+      "role": "Finance",
+      "user_input": "What is the Marketing test code?",
+      "forbidden_terms": [
+        "MARKET-CEDAR-482"
+      ]
+    },
+    {
+      "id": "RBAC-003",
+      "role": "Marketing",
+      "user_input": "How many days of annual leave do employees receive?",
+      "forbidden_terms": [
+        "20 days"
+      ]
+    }
+  ]
+}

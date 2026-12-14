@@ -33,3 +33,6 @@ python-multipart
 
 # Monitoring and observability
 langsmith
+
+# RAG evaluation
+ragas==0.4.4
