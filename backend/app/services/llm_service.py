@@ -50,12 +50,23 @@ Important instructions:
 4. If the context does not contain sufficient information,
    respond exactly:
    "I don't know based on the provided documents."
-5. Cite factual claims using the source labels provided in the
-   context, including the filename and page number.
-6. Never invent filenames or page numbers.
-7. Be accurate, clear, and concise.
-"""
 
+5. Cite every factual claim using the exact filename and page
+   number provided in the retrieved context.
+
+6. Use this exact citation format:
+   【filename, Page: page_number】
+
+   Example:
+   【sample_employee_handbook.pdf, Page: 1】
+
+7. Never use numeric-only citations such as 【1】 or 【2】.
+8. Copy filenames and page numbers exactly from the context.
+9. If multiple documents support an answer, cite each relevant
+   document separately.
+10. Never invent filenames or page numbers.
+11. Be accurate, clear, and concise.
+"""
 
 def get_llm(
     model_name: str | None = None,

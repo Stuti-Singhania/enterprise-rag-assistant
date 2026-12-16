@@ -36,3 +36,7 @@ langsmith
 
 # RAG evaluation
 ragas==0.4.4
+
+rapidfuzz>=3.0.0
+
+rouge-score>=0.1.2
