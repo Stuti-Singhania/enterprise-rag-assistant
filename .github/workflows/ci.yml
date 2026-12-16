@@ -23,17 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-      env:
-        PYTHONUNBUFFERED: "1"
-        HF_HOME: ${{ github.workspace }}/.cache/huggingface
-        HF_HUB_DISABLE_TELEMETRY: "1"
+    env:
+      PYTHONUNBUFFERED: "1"
+      HF_HOME: ${{ github.workspace }}/.cache/huggingface
+      HF_HUB_DISABLE_TELEMETRY: "1"
 
-        # Disposable test-only JWT signing key. Never use in production.
-        SECRET_KEY: "ci-only-test-signing-key-not-for-production-32-bytes-minimum"
+      # Disposable test-only JWT signing key. Never use in production.
+      SECRET_KEY: "ci-only-test-signing-key-not-for-production-32-bytes-minimum"
 
-        RAGAS_GENERATION_ENABLED: "false"
-        RAGAS_LLM_METRICS_ENABLED: "false"
-        LANGSMITH_TRACING: "false"
+      RAGAS_GENERATION_ENABLED: "false"
+      RAGAS_LLM_METRICS_ENABLED: "false"
+      LANGSMITH_TRACING: "false"
 
     steps:
       - name: Checkout repository
