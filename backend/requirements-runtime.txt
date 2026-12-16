@@ -1,0 +1,29 @@
+# FastAPI application
+fastapi
+uvicorn[standard]
+
+# Database and configuration
+SQLAlchemy>=2.0,<3
+pydantic-settings
+python-dotenv
+
+# RAG framework
+langchain
+langchain-groq
+langchain-chroma
+chromadb
+
+# Hugging Face embeddings
+langchain-huggingface[full]
+
+# Document processing
+pypdf
+langchain-text-splitters
+
+# Authentication and security
+pwdlib[argon2]
+PyJWT
+python-multipart
+
+# Monitoring
+langsmith
