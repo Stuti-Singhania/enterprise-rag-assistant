@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "default": {
+    "direction": "higher_is_better",
+    "max_allowed_degradation": 0.05
+  },
+  "metrics": {
+    "exact_match": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.02
+    },
+    "rouge_l": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "string_similarity": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "semantic_similarity": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "faithfulness": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "answer_relevancy": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "context_precision": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "context_recall": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "answer_correctness": {
+      "direction": "higher_is_better",
+      "max_allowed_degradation": 0.05
+    },
+    "noise_sensitivity": {
+      "direction": "lower_is_better",
+      "max_allowed_degradation": 0.05
+    }
+  },
+  "security": {
+    "require_all_pass": true,
+    "require_same_cases": true
+  }
+}
