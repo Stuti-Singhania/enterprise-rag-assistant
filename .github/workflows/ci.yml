@@ -25,7 +25,7 @@ jobs:
 
     env:
       PYTHONUNBUFFERED: "1"
-      HF_HOME: ${{ runner.temp }}/huggingface
+      HF_HOME: ${{ github.workspace }}/.cache/huggingface
       HF_HUB_DISABLE_TELEMETRY: "1"
       RAGAS_GENERATION_ENABLED: "false"
       RAGAS_LLM_METRICS_ENABLED: "false"
@@ -45,7 +45,7 @@ jobs:
       - name: Cache Hugging Face models
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/huggingface
+          path: ${{ github.workspace }}/.cache/huggingface
           key: hf-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
 
       - name: Upgrade pip
