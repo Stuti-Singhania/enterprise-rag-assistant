@@ -6,7 +6,7 @@ A secure enterprise Retrieval-Augmented Generation (RAG) application for asking 
 
 ## Project status
 
-**Phase 8 — containerization and AWS EC2 deployment completed.** The backend and frontend have been deployed with Docker Compose and verified through health checks, application-level tests, and a container-recreation persistence test.
+**Phase 8 - containerization and AWS EC2 deployment completed.** The backend and frontend have been deployed with Docker Compose and verified through health checks, application-level tests, and a container-recreation persistence test.
 
 The current EC2 deployment is intentionally private: the frontend is bound to `127.0.0.1:8080` on the instance and is accessed through an SSH tunnel. It is not a public, HTTPS-enabled production endpoint.
 
